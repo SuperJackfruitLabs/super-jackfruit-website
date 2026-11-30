@@ -128,7 +128,7 @@ If the agent is speaking when the person hangs up, AgentPod maps the named spoke
 
 The client has ordering problems of its own. A user can press hang-up while join is still in flight. SuperMessage waits for that join to return before leaving. It also keeps an earlier call in a `leaving` state and refuses to start a replacement until leave finishes. Otherwise, a slow leave from the old call could clear the membership state used by the new one.
 
-Processes can disappear without running any cleanup at all, so client-side `finally` is not enough. Before joining, SuperDial arms a Matrix delayed leave. While LiveKit still sees the participant, SuperExchange restarts the delay. When the participant disappears, it lets the delayed leave proceed. The [SuperExchange v0.0.7 notes](https://github.com/SuperJackfruitLabs/superexchange/releases/tag/v0.0.7) also describe protections against webhook replay, replaced delays and a stale session deleting a newer rejoin.
+Processes can disappear without running any cleanup at all, so client-side `finally` is not enough. Before joining, SuperDial arms a Matrix delayed leave. While LiveKit still sees the participant, SuperExchange restarts the delay. When the participant disappears, SuperExchange sends the delayed leave. The [SuperExchange v0.0.7 notes](https://github.com/SuperJackfruitLabs/superexchange/releases/tag/v0.0.7) also describe protections against webhook replay, replaced delays and a stale session deleting a newer rejoin.
 
 SuperMessage bounds its own wait, too. A leave that has not returned after 45 seconds is dropped so later calls can proceed; the homeserver-side delayed leave remains the recovery path.
 
