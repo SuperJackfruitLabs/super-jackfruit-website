@@ -1,184 +1,208 @@
-# Brief: The request was 16 KiB. The reply was 42 KB.
+# Brief: Watching agents without giving the browser a shell
 
 ## Recommendation
 
-Write the article.
+Write the article. This is the biggest feature thread shipped in the research window: SuperBench went from command-line and SSH observation to a browser reader that can show active workspaces across several hosts behind one sign-in. It required a durable event history, a public observation contract, a grant-checked read layer, browser authentication, a dedicated web service, a relay restricted to the web subsystem, a multi-host front, audit records, follow-up fixes, a usable application frame and rollback-capable deployment.
 
-A cross-repository feature for read-only workspace watching passed its contract and implementation work, merged, and then failed in a staging drill for a reason that is useful far beyond this product: the client applied the request-size limit to the response. A request was safely bounded at 16 KiB, but a legitimate status response grew with the server's retained certificate and session history. On the host used in the public failure report it was already 42 KB.
+The useful story is not “we built a dashboard.” It is how to expose live agent work without turning the browser into another shell or giving a front end ambient access to workspace files. The system sends bounded, typed observations; rechecks the viewer’s grants on each read; filters hidden and ignored content at the host; binds host sessions to the path that opened them; and gives a relay key no principal and no grants. The feature remains off until both activation and policy allow it.
 
-The failure was deceptively graceful. The client could no longer read the server's feature list, interpreted that as “labels unsupported,” created an unlabelled workspace, and made the new watch command unable to find it. The same incorrect bound also threatened an older execution path after about 30 commands and a grant-list response at its documented maximum. The repair did not remove bounds; it gave each direction a bound derived from what that direction can contain, then tested the largest contract-shaped responses and the new upper limit.
+There is also a concrete post-ship failure to open with. After the browser front landed, a host-wide read grant was rejected as `invalid_request` even though operator host scope existed, and a failed host door during sign-in produced only the viewer’s “Sign-in is not available right now”—nothing in the front’s log. Both defects were repaired in the next numbered release. That makes the piece a shipped-feature story with an honest operational seam, not a hypothetical security walkthrough.
 
-**Proposed headline:** **The request was 16 KiB. The reply was 42 KB.**
+**Proposed headline:** **Watching agents without giving the browser a shell**
 
 **Alternative headlines:**
 
-- **Your request limit is not your response limit**
-- **The feature existed. Its discovery response no longer fit.**
-- **Bound both directions — from their own contracts**
+- **A read-only browser for live agent workspaces**
+- **The browser can see the work. It still cannot become the worker.**
+- **One sign-in, many hosts, no ambient filesystem access**
 
-**One-sentence thesis:** A payload limit belongs to a message shape and direction, not to an endpoint; derive request and response bounds independently from their contracts, preserve an explicit ceiling on both, and test the largest legal response rather than a convenient empty one.
+**One-sentence thesis:** A browser for live work should consume a deliberately smaller observation capability—not inherit the worker’s filesystem or execution authority—and every hop should preserve identity, scope, bounds, audit and revocation.
 
-**Confidence:** High for the chronology, failure, sizes, code, tests and release status. The broader design lesson is an interpretation, but it follows directly from the public failure report and regression cases.
+**Confidence:** High for the chronology, architecture, tests, observed defects and release status. “Biggest” is an editorial judgment, but it is strongly supported by the breadth of the public thread: four consecutive SuperBench releases, a cross-repository contract, multiple large merge trains spanning storage, authorization, protocol, service packaging, UI and deployment, and a new end-user surface.
 
 ## Why an outside developer should care
 
-“Set a maximum body size” is standard security advice. The subtle mistake is treating one maximum as a property of the whole exchange.
+Teams building browser views over CI runners, sandboxes, remote development environments or coding agents face the same trap. It is easy to put a web server beside the worker and let it read the worker’s files. That collapses boundaries: a browser session, a compromised front or a stale grant can inherit far more authority than the page needs.
 
-Requests and responses often have opposite growth characteristics. A request may contain one key and one public credential. A response may contain an inventory, history, pagination window or aggregate. Reusing the smaller request bound for the response is fail-closed in the narrow sense—oversized data is refused—but can still create an unsafe or misleading fallback if the caller turns “could not read capabilities” into “capability absent.”
+This implementation offers a reusable decomposition:
 
-This incident offers four reusable lessons:
-
-1. **Direction is part of the type.** A 16 KiB request ceiling says nothing about the largest valid response.
-2. **The bound should follow the contract's cardinalities.** Here status can carry up to 50 certificates and 50 sessions, while a grant list can carry up to 200 grants.
-3. **A discovery failure is not a negative answer.** “Could not read the feature list” must not silently become “the feature is unsupported” unless that downgrade is explicitly safe.
-4. **Fixing an undersized limit does not mean accepting infinity.** The client moved replies to a separate 1 MiB ceiling and added a test that refuses anything larger.
-
-The story also demonstrates why a real deployment-shaped drill matters. Small fixtures and fresh hosts naturally return tiny status documents. The defect appeared only when retained history made the reply representative of a lived-in host.
+1. **Project observations, do not export the workspace.** Inventory, current state, timeline, tree, diff and logs are explicit operations with bounded replies. The browser does not receive a general file handle or command channel.
+2. **Filter at the authority boundary.** Hidden and ignored paths are removed where the host reads the workspace. The front cannot ask a more permissive endpoint after the UI decides not to draw something.
+3. **Recheck grants per call.** A session is not a permanent snapshot of authority. Reads remain subject to the current grant, and a scope whose grant no longer covers the workspace is closed before reuse.
+4. **Separate transport from authority.** A workspace-front relay key has no principal and no grants and can open only the web subsystem. The viewer’s own session and grants determine what can be observed.
+5. **Bind sessions to their opener.** A host records whether a web session came through its local socket or a named relay. A session opened on one path is not a bearer capability that another path may reuse.
+6. **Fail closed without making failure opaque.** The feature is default-off, older hosts reject unknown policy, and unreachable hosts stay visibly unreachable. The v0.0.11 logging repair shows why a closed refusal still needs an operator trace.
+7. **Ship operations with the surface.** A dedicated service account, TLS rules, schema migrations, health probe, audit tables, upgrade/rollback procedure and eventually transactional deployment are part of the feature, not launch-day cleanup.
 
 ## The public chronology
 
-### 1. The contract made watching and labels a multi-message feature
+### 1. Read-only authority existed before the page
 
-[Treaty commit `86d45fd`](https://github.com/SuperJackfruitLabs/treaty/commit/86d45fdd62eca2cf457037ddb80252ac7c14f1ee) added proposed schemas and fixtures for watch grants, watcher certificates, workspace labels and remote status. [Treaty v0.0.23](https://github.com/SuperJackfruitLabs/treaty/releases/tag/v0.0.23) published those contracts on 30 November 2026.
+The web front did not begin with HTML. [SuperBench v0.0.4](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.4), merged in [`cc0ccdc`](https://github.com/SuperJackfruitLabs/superbench/commit/cc0ccdc3c97caadc41c39cf1ccf35121eb9a5d30), established default-off read-only watchers, grants, immutable labels and revocation. A watcher can execute reads but cannot write; it gets its own network namespace and cannot reach local Unix or vsock services. Grant removal, expiry, archive, reclaim or transfer cuts it.
 
-The important architectural fact is that feature discovery, status history, grant listing and certificate issuance are separate messages with different shapes. The response vocabulary can describe repeated records; it is not merely an echo of the small request.
+[SuperBench v0.0.5](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.5) added the operator key list and credential door, while [v0.0.6](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.6) added default-off OIDC issuers and claim-to-grant rules. These releases are foundation, not the article’s main event: they created scoped remote identity and read authority that the browser work could reuse rather than inventing a second authorization model.
 
-Do not claim that Treaty prescribed the eventual 1 MiB byte limit. The public evidence supports a narrower claim: the contract defines the repeated response structures and their fixtures, from which a consumer must choose a sufficient implementation bound.
+Do not pull [v0.0.7’s public SSH listener](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.7) into the main causal chain. It is adjacent remote-access work, but the browser can serve HTTPS itself or use a web-only relay; public SSH is not required for the selected feature.
 
-### 2. SuperBench shipped read-only watchers and history-bearing status
+### 2. A timeline needed durable history, not whatever remained in memory
 
-[SuperBench merge commit `cc0ccdc`](https://github.com/SuperJackfruitLabs/superbench/commit/cc0ccdc3c97caadc41c39cf1ccf35121eb9a5d30) added read-only watchers, grants, immutable labels and status features. The work reached the numbered [SuperBench v0.0.4 release](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.4).
+[SuperBench merge `8d0c9b1`](https://github.com/SuperJackfruitLabs/superbench/commit/8d0c9b181f5c0c7639ad17f834e11814cf456c4a) added an event log for every bench, and [v0.0.9](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.9) shipped it. The history covers creation, setup, ready, lease, release, checkpoint, archive, reclaim, reap and archive refusals. Consecutive identical refusals fold together; no lease token or file content is recorded; each bench is capped at 10,000 events.
 
-The release record matters to the failure:
+This was explicitly the first step of SuperBench web. It is a useful design choice: the browser’s Timeline tab reads product history, not a new web-only log that can disagree with the command-line view.
 
-- a principal can receive a 15-minute read certificate under a grant;
-- `remote_status` includes feature names and, for a keyed request, workspace labels;
-- each status session names its access, grant and principal;
-- watcher sessions and their audit history are real repeated records, not hypothetical padding.
+The merge added the schema, derivation and pagination tests, including [`internal/benchhistory/list_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/8d0c9b181f5c0c7639ad17f834e11814cf456c4a/internal/benchhistory/list_test.go), [`internal/benchhistory/record_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/8d0c9b181f5c0c7639ad17f834e11814cf456c4a/internal/benchhistory/record_test.go) and state-transition coverage in [`internal/benchstateit/history_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/8d0c9b181f5c0c7639ad17f834e11814cf456c4a/internal/benchstateit/history_test.go).
 
-The article should summarize the watcher security model only far enough to explain why status naturally grew. The main subject is the client boundary, not an exhaustive tour of remote access.
+### 3. The observation boundary became a public contract
 
-### 3. AgentPod consumed the contracts to label and watch a card's workspace
+[Treaty merge `f7d412c`](https://github.com/SuperJackfruitLabs/treaty/commit/f7d412c4059edfb79497ccc27e97fa23f8798d8f) defined the proposed SuperBench web-session and observation contracts. The operations cover inventory, current state, host totals, timeline, tree, diff and logs. A diff without a path is a bounded change list; a path asks for bytes. Hidden content is unavailable rather than merely hidden by the page. Refusal reasons are closed codes, so raw host errors do not cross the boundary.
 
-[AgentPod PR #959](https://github.com/SuperJackfruitLabs/agentpod/pull/959), merged as [`6a600b1`](https://github.com/SuperJackfruitLabs/agentpod/commit/6a600b1966e584b021ec4d27030f0f671e876405), connected the pieces:
+Useful immutable sources for the writer:
 
-- ask `remote_status` whether a host advertises labels;
-- label newly created workspaces with their owning work identity;
-- add and remove read grants;
-- relay a watcher certificate;
-- expose watch and unwatch commands;
-- retain compatibility with an older server that has no feature list or watch routes.
+- [reader-observation contract documentation](https://github.com/SuperJackfruitLabs/treaty/blob/f7d412c4059edfb79497ccc27e97fa23f8798d8f/docs/2026-11-16-superbench-reader-observations.md)
+- [observation request schema](https://github.com/SuperJackfruitLabs/treaty/blob/f7d412c4059edfb79497ccc27e97fa23f8798d8f/schemas/superbench/observation-request.v1.json)
+- [observation response schema](https://github.com/SuperJackfruitLabs/treaty/blob/f7d412c4059edfb79497ccc27e97fa23f8798d8f/schemas/superbench/observation-response.v1.json)
+- [web-session fixtures](https://github.com/SuperJackfruitLabs/treaty/blob/f7d412c4059edfb79497ccc27e97fa23f8798d8f/fixtures/superbench-api/web-sessions.json)
+- [producer scenarios](https://github.com/SuperJackfruitLabs/treaty/blob/f7d412c4059edfb79497ccc27e97fa23f8798d8f/fixtures/superbench-api/observation-producer-scenarios.json)
 
-That compatibility branch made the later symptom plausible. A host that genuinely predates labels should still work without them. Unfortunately, an unreadable response from a current host ended up looking like the same thing.
+**Release status:** merged to Treaty’s default branch on 3 December 2026. It was **not** in a numbered Treaty release by the end of the research window; Treaty v0.0.28 predates this merge. Preserve that distinction.
 
-### 4. A staging drill found the feature missing on the host that supported it
+### 4. The host exposed a deliberately smaller read model
 
-[AgentPod PR #961](https://github.com/SuperJackfruitLabs/agentpod/pull/961) records the concrete failure. A new workspace appeared with no labels, so the watch command could not reach it. The host did support labels. Its keyless `remote_status` response was simply 42 KB because it carried retained certificate and session history.
+[SuperBench merge `9fed80a`](https://github.com/SuperJackfruitLabs/superbench/commit/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d) implemented the read side in `benchd` and state schema 34. This was the largest security boundary in the feature: web sessions, grant checks, bounded readers, filters and protocol validation live with the authority that owns the workspace.
 
-The client used `MaxRemoteBody = 16 KiB`—a request limit—to read every remote response. Feature discovery failed at that limit, and the caller treated the failure as no labels.
+The key source seams are:
 
-The same investigation found two more affected paths:
+- [`internal/webapi/observe.go`](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webapi/observe.go), the observation handler;
+- [`internal/webread/filter.go`](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/filter.go), the host-side filter;
+- [`internal/webread/content.go`](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/content.go), bounded content reads;
+- [`internal/websession/store.go`](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/websession/store.go), session state and limits;
+- [`internal/webread/reader_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/reader_test.go) and [`internal/webapi/handler_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webapi/handler_test.go), the regression coverage.
 
-- a keyed status response used to recover a remote execution grows by one session row per command and crossed 16 KiB after roughly 30 commands;
-- `grant_list` can legally return up to 200 grants, around 70 KB.
+The article should emphasize that “read-only” is not a CSS property. The host decides which operations exist, which paths are unavailable, how many records or bytes may leave, and whether the viewer’s current grant still covers the target.
 
-This is the article's opening scene. It is a real failure from the public PR, not an invented oversized-payload example. Keep the claim scoped: the PR reports a staging drill and a 42 KB response; it does not claim a production outage or data loss.
+### 5. The browser service shipped sign-in and the first pages
 
-### 5. The fix separated request and response policy
+[SuperBench merge `05601ea`](https://github.com/SuperJackfruitLabs/superbench/commit/05601ea5774d71558ce952aaa6582eb15a5641a9) added `bench-web`, browser sign-in and the read-only pages: bench list, Changes, Timeline, Files and Logs, plus a no-access page.
 
-The merged fix, [`4643d11`](https://github.com/SuperJackfruitLabs/agentpod/commit/4643d1157a9e42da1ef7596ae909f18501d07c17), keeps the request limit:
+The security and deployment shape is more important than the framework:
 
-```text
-MaxRemoteBody  = 16 KiB   // request
-MaxRemoteReply = 1 MiB    // response
-```
+- OIDC uses authorization code flow with PKCE and a nonce.
+- A valid viewer is quietly renewed before grants lapse.
+- The session cookie is Secure, HttpOnly and `SameSite=Lax`; a sibling subdomain cannot set it.
+- A listed key can mint a one-use web-login link valid for 60 seconds, but only for local/private/link-local/tailnet viewers.
+- Public viewers use an issuer.
+- Off loopback, the service requires an HTTPS public URL and can obtain its own ACME certificate.
+- `bench-web` runs as a dedicated account, refuses root and the daemon’s own user, and receives only the viewer session needed for the read API.
+- The installer adds the binary, account and service but does not enable or start the feature.
 
-The immutable [`remote.go`](https://github.com/SuperJackfruitLabs/agentpod/blob/4643d1157a9e42da1ef7596ae909f18501d07c17/apps/node-agent/internal/benchworkspace/remote.go) explains the derivation beside the constants: status lists up to 50 certificates and 50 sessions, and a grant list up to 200 grants. `remotePost`, the general response envelope and the strict watch/grant envelope all use the reply bound. Requests remain at 16 KiB.
+The merge’s tests include hostile browser inputs in [`web/app/src/test/hostile.test.ts`](https://github.com/SuperJackfruitLabs/superbench/blob/05601ea5774d71558ce952aaa6582eb15a5641a9/web/app/src/test/hostile.test.ts), sign-in behavior in [`internal/webserver/signin_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/05601ea5774d71558ce952aaa6582eb15a5641a9/internal/webserver/signin_test.go), and one-time links in [`internal/webapi/weblogin_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/05601ea5774d71558ce952aaa6582eb15a5641a9/internal/webapi/weblogin_test.go).
 
-The distinction is the point. The repair did not say “large responses are trusted” or switch to an unbounded reader. It made the response ceiling large enough for the contract's maximum legal shapes and continued to reject anything beyond it.
+### 6. One front could read several hosts without becoming a universal credential
 
-### 6. The regression test models a host with history
+Two more merge trains completed the feature:
 
-The new [`remote_reply_bound_test.go`](https://github.com/SuperJackfruitLabs/agentpod/blob/4643d1157a9e42da1ef7596ae909f18501d07c17/apps/node-agent/internal/benchworkspace/remote_reply_bound_test.go) constructs the state that tiny fixtures missed:
+- [`7e5bbe7`](https://github.com/SuperJackfruitLabs/superbench/commit/7e5bbe766dfd36d04f63a5edd6df87068e503ca7) added relay keys and the web-only host door, plus schema 35 audit records.
+- [`fbb896b`](https://github.com/SuperJackfruitLabs/superbench/commit/fbb896bd6cbd892240d30128ad1bf3f0cd09e5f7) made one `bench-web` serve a workspace’s hosts behind one sign-in.
 
-- 50 certificate rows;
-- 50 session rows;
-- a valid feature list containing `labels` and `watchers`;
-- a live execution id;
-- a 200-grant list.
+A relay entry names an Ed25519 key but deliberately has no principal and no grants. It can reach only the web subsystem, only on the fleet listener. A front signs the viewer into each host and merges bounded inventories; one unreachable or refusing host does not hide the rest. Host-qualified routes preserve which host owns a bench, and reads across hosts have explicit page and concurrency bounds.
 
-It first asserts that the synthetic status is larger than the request bound, so the test cannot pass accidentally with a small fixture. It then proves feature discovery and execution lookup still work. A separate case pads a reply beyond 1 MiB and requires refusal. The grant test exercises the maximum list cardinality.
+Sessions remain attributable. Relay connections are audited, each web session records the opener (`socket` or `relay:<name>`), and closing or removing a relay cuts the path. Tests worth citing include [`internal/remoteaccess/relay_public_linux_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/7e5bbe766dfd36d04f63a5edd6df87068e503ca7/internal/remoteaccess/relay_public_linux_test.go), [`internal/webapi/relay_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/7e5bbe766dfd36d04f63a5edd6df87068e503ca7/internal/webapi/relay_test.go), [`internal/webfront/sessions_test.go`](https://github.com/SuperJackfruitLabs/superbench/blob/fbb896bd6cbd892240d30128ad1bf3f0cd09e5f7/internal/webfront/sessions_test.go) and [`web/app/src/test/workspace.test.ts`](https://github.com/SuperJackfruitLabs/superbench/blob/fbb896bd6cbd892240d30128ad1bf3f0cd09e5f7/web/app/src/test/workspace.test.ts).
 
-That is the practical testing lesson: use contract maxima and lived-in state, not just a newly started server. A test named “large response” is weak unless it also proves that the body crosses the old boundary and remains valid under the protocol.
+### 7. The complete reader shipped in SuperBench v0.0.10
 
-### 7. The repair shipped in the same numbered release as the feature
+[SuperBench v0.0.10](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.10) is the numbered release boundary for the core browser feature. It includes the host read model, `bench-web`, browser authentication, local key login, public HTTPS mode, web-only relays, multi-host workspace fronts, schemas 34 and 35, audit records, service packaging, a health probe and the rollout guide.
 
-[AgentPod v0.1.137](https://github.com/SuperJackfruitLabs/agentpod/releases/tag/v0.1.137) includes both the watcher integration and the separate reply-bound fix. Its release notes explicitly describe the 16 KiB/1 MiB correction, the unlabelled-workspace symptom, the roughly-30-command execution failure and the contract maxima.
+The release remained conservative by default: read access requires both the activation switch and the policy’s `web` block; nothing listens without them. Activated hosts had to stop, back up, install, migrate and restart. Older policy is not silently interpreted as permission.
 
-This gives the article a clean ending: the cross-product feature did not stop at “merged.” The drill found a mismatch between legal producer output and consumer capacity, the regression suite made that mismatch executable, and the corrected client shipped in a numbered release.
+### 8. The first follow-up release records two real operational failures
+
+[SuperBench merge `42894aa`](https://github.com/SuperJackfruitLabs/superbench/commit/42894aaf586cf3f3ff511ca3c9116339c0e18e35) fixed two defects found after the browser front landed:
+
+1. `bench workspace remote-grant add --scope host` was rejected as `invalid_request`, even though host scope was valid for an operator. The fix accepts it for an operator and still refuses it for a coordinator.
+2. When a host door failed during sign-in—unknown relay key, host-key pin mismatch or unreachable host—the viewer saw “Sign-in is not available right now,” but the workspace front logged nothing. It now logs one classified line when a host’s state changes.
+
+Both fixes shipped in [SuperBench v0.0.11](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.11).
+
+Use these as the narrative opening or midpoint. They show two distinct lessons: authorization vocabulary must agree at every layer, and a fail-closed browser message still needs a bounded operator-side explanation. Do not inflate them into an outage; the public record supports specific refused operations and missing diagnostics, not a production incident.
+
+### 9. The feature became operable and recognizably usable
+
+The final work in the window made the browser front a maintained product surface rather than a demo:
+
+- [`4e1fa54`](https://github.com/SuperJackfruitLabs/superbench/commit/4e1fa54f5cf36830471cc89618cab3a03ce38fcd) put SuperBench in the suite frame.
+- [`f0e8a2a`](https://github.com/SuperJackfruitLabs/superbench/commit/f0e8a2af77bb9c4306cb7c0ba0c7994ad65b8fa3) named generated-key benches by the repositories they contain and tightened desktop, phone and accessibility behavior.
+- [`0263269`](https://github.com/SuperJackfruitLabs/superbench/commit/02632690b3798181c1e8f6e462509c319b62df8e) added one upgrade path for every deployment: preflight, backup, install, migration, health and lease-holder checks, with executable-and-state rollback on failure.
+
+[SuperBench v0.0.12](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.12) shipped all three. A main-branch merge upgrades staging; a tag upgrades the bench host, publishes only after that succeeds, then moves the workspace front to the tagged `bench-web`. The release archive carries the installer and upgrade script it uses, so deployment does not depend on whatever installer happens to be on the host.
+
+Keep the UI and deploy work in the article as the closing act, not as separate headline threads. They answer “could a person actually use and safely roll out the browser reader?” without obscuring the feature’s central authorization boundary.
 
 ## Release-status ledger
 
 | Piece | Public evidence | Status at the end of the window | Confidence |
 | --- | --- | --- | --- |
-| Watch grants, watcher certificates, labels and remote-status contracts | [Treaty merge commit `86d45fd`](https://github.com/SuperJackfruitLabs/treaty/commit/86d45fdd62eca2cf457037ddb80252ac7c14f1ee), [v0.0.23](https://github.com/SuperJackfruitLabs/treaty/releases/tag/v0.0.23) | Merged to `main`; published in Treaty v0.0.23 on 30 Nov 2026 | High |
-| Read-only watchers, immutable labels and history-bearing status | [SuperBench merge commit `cc0ccdc`](https://github.com/SuperJackfruitLabs/superbench/commit/cc0ccdc3c97caadc41c39cf1ccf35121eb9a5d30), [v0.0.4](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.4) | Merged to `main`; published in SuperBench v0.0.4 on 30 Nov 2026 | High |
-| Client-side labels, watch/unwatch and compatibility behavior | [AgentPod PR #959](https://github.com/SuperJackfruitLabs/agentpod/pull/959), [merge commit `6a600b1`](https://github.com/SuperJackfruitLabs/agentpod/commit/6a600b1966e584b021ec4d27030f0f671e876405) | Merged to `main`; included in AgentPod v0.1.137 | High |
-| Separate 16 KiB request and 1 MiB reply bounds, plus max-shape tests | [AgentPod PR #961](https://github.com/SuperJackfruitLabs/agentpod/pull/961), [merge commit `4643d11`](https://github.com/SuperJackfruitLabs/agentpod/commit/4643d1157a9e42da1ef7596ae909f18501d07c17), [source](https://github.com/SuperJackfruitLabs/agentpod/blob/4643d1157a9e42da1ef7596ae909f18501d07c17/apps/node-agent/internal/benchworkspace/remote.go), [tests](https://github.com/SuperJackfruitLabs/agentpod/blob/4643d1157a9e42da1ef7596ae909f18501d07c17/apps/node-agent/internal/benchworkspace/remote_reply_bound_test.go) | Merged to `main`; included in AgentPod v0.1.137 | High |
-| Numbered release boundary for the AgentPod integration and repair | [PR #962](https://github.com/SuperJackfruitLabs/agentpod/pull/962), [release commit `2780636`](https://github.com/SuperJackfruitLabs/agentpod/commit/278063608ce86a096d16446d05c5215ed6ce681c), [v0.1.137](https://github.com/SuperJackfruitLabs/agentpod/releases/tag/v0.1.137) | Numbered release published 30 Nov 2026 | High |
+| Read-only watcher grants and revocation foundation | [`cc0ccdc`](https://github.com/SuperJackfruitLabs/superbench/commit/cc0ccdc3c97caadc41c39cf1ccf35121eb9a5d30), [v0.0.4](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.4) | Merged to `main`; numbered release v0.0.4 | High |
+| Durable bench event history | [`8d0c9b1`](https://github.com/SuperJackfruitLabs/superbench/commit/8d0c9b181f5c0c7639ad17f834e11814cf456c4a), [v0.0.9](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.9) | Merged to `main`; numbered release v0.0.9 | High |
+| Web-session and observation contract | [`f7d412c`](https://github.com/SuperJackfruitLabs/treaty/commit/f7d412c4059edfb79497ccc27e97fa23f8798d8f) | Merged to Treaty `main`; **not** in a numbered Treaty release in-window | High |
+| Grant-checked host reader and schema 34 | [`9fed80a`](https://github.com/SuperJackfruitLabs/superbench/commit/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d) | Merged to `main`; numbered release v0.0.10 | High |
+| `bench-web`, OIDC/key sign-in and read-only pages | [`05601ea`](https://github.com/SuperJackfruitLabs/superbench/commit/05601ea5774d71558ce952aaa6582eb15a5641a9) | Merged to `main`; numbered release v0.0.10 | High |
+| Web-only host relay and audit, schema 35 | [`7e5bbe7`](https://github.com/SuperJackfruitLabs/superbench/commit/7e5bbe766dfd36d04f63a5edd6df87068e503ca7) | Merged to `main`; numbered release v0.0.10 | High |
+| Multi-host workspace front | [`fbb896b`](https://github.com/SuperJackfruitLabs/superbench/commit/fbb896bd6cbd892240d30128ad1bf3f0cd09e5f7) | Merged to `main`; numbered release v0.0.10 | High |
+| Host-grant validation and sign-in failure logging repairs | [`42894aa`](https://github.com/SuperJackfruitLabs/superbench/commit/42894aaf586cf3f3ff511ca3c9116339c0e18e35), [v0.0.11](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.11) | Merged to `main`; numbered release v0.0.11 | High |
+| Product frame, readable identities and rollback-capable deployment | [`4e1fa54`](https://github.com/SuperJackfruitLabs/superbench/commit/4e1fa54f5cf36830471cc89618cab3a03ce38fcd), [`f0e8a2a`](https://github.com/SuperJackfruitLabs/superbench/commit/f0e8a2af77bb9c4306cb7c0ba0c7994ad65b8fa3), [`0263269`](https://github.com/SuperJackfruitLabs/superbench/commit/02632690b3798181c1e8f6e462509c319b62df8e), [v0.0.12](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.12) | Merged to `main`; numbered release v0.0.12 | High |
 
 ## Suggested article structure
 
-1. **Open with the impossible-looking symptom.** The host supported labels; the new workspace had none; watch could not find it.
-2. **Reveal the 42 KB answer.** The capability request was tiny, but status included lived-in history.
-3. **Show how one constant crossed a type boundary.** A request limit was reused as a response limit.
-4. **Explain the graceful-looking downgrade.** A parse/read failure became “feature absent,” masking a current host as an old one.
-5. **Follow the blast radius.** Feature discovery, execution lookup after about 30 commands, and a 200-grant response all shared the bad assumption.
-6. **Derive two limits from two contracts.** Keep requests at 16 KiB; size replies from their maximum legal repeated records; retain 1 MiB as a hard refusal boundary.
-7. **Turn host age into a regression fixture.** Fifty certificates, fifty sessions, 200 grants, and an assertion that the body really exceeds 16 KiB.
-8. **End with a review checklist.** For every client: inventory body limits by direction, enumerate legal cardinalities, distinguish unsupported from unreadable, and test both the maximum legal message and one byte beyond policy.
+1. **Open on the blank diagnostic.** A viewer saw “Sign-in is not available right now”; the front had no matching log. At the same seam, a valid operator host grant was rejected.
+2. **State the bigger feature.** This was not a login-form fix. A terminal-first workspace system had just gained a read-only browser across multiple hosts.
+3. **Draw the authority map.** Browser → `bench-web` session → web-only relay or local socket → `benchd` observation API → workspace. Label which component authenticates, authorizes, filters and audits.
+4. **Show why the API is smaller than the workspace.** Inventory, now, timeline, tree, diff and logs; no general shell or filesystem capability.
+5. **Walk one read.** Resolve viewer, open/renew a host session, recheck scope, produce a bounded observation, filter hidden content, merge host-qualified results.
+6. **Explain relay non-authority.** The relay key transports the web subsystem but carries neither a person nor a grant.
+7. **Use tests as evidence.** Hostile inputs, hidden paths, grant revocation, public-listener relay refusal, multi-host unreachable behavior and session cleanup.
+8. **Return to the defects.** Align scope validation and add a classified log without leaking raw host errors to the viewer.
+9. **Finish at release, not merge.** Dedicated account, default-off switches, migrations, health probe, suite frame and rollback-capable deploys through v0.0.12.
+10. **Give readers a checklist.** For any browser over live work: explicit observations, authority-side filtering, per-call checks, path-bound sessions, bounded fan-out, auditable refusal classes, opt-in activation and tested rollback.
 
 ## Organization-wide survey and novelty check
 
 Research window: **30 November 2026 04:30:16 UTC through 7 December 2026 04:30:16 UTC**.
 
-The scan started at the organization level, not from AgentPod:
+The organization-wide scan from the first attempt was retained rather than narrowing the search to this feature after feedback:
 
-- enumerated all **17 public SuperJackfruitLabs repositories** through the logged-out GitHub API;
-- inspected default-branch history for all 17 and found activity in the website, AgentPod, SuperMessage, Treaty, SuperExchange and SuperBench;
-- reviewed **64 public default-branch merge commits** in the exact window, including 20 GitHub-native merged PRs and the public GitHub-mirror commits for forge-primary repositories;
-- reviewed **21 numbered releases** published in the window: AgentPod (2), SuperMessage (3), Treaty (6), SuperExchange (1) and SuperBench (9);
-- read the website's complete published-blog corpus;
-- read the two other open weekly-article proposals and selected a different thread.
+- all **17 public SuperJackfruitLabs repositories** were enumerated through the logged-out GitHub API;
+- default-branch activity was found in the website, AgentPod, SuperMessage, Treaty, SuperExchange and SuperBench;
+- **64 public default-branch merge commits** were reviewed in the exact window, including 20 GitHub-native merged pull requests and GitHub-mirror commits for forge-primary repositories;
+- **21 numbered releases** were reviewed: AgentPod (2), SuperMessage (3), Treaty (6), SuperExchange (1) and SuperBench (9);
+- the website’s complete published-blog corpus was searched again for `bench-web`, “workspace front,” browser-front and read-only-bench coverage; there is none.
 
-The published blog does not cover directional payload bounds, capability-discovery failure or history-sized responses. The closest existing post, [“A name is not a generation”](https://superjackfruit.com/blog/a-name-is-not-a-generation/), also uses SuperBench and AgentPod but addresses resource identity across reclaim and recreation. This proposal is about protocol capacity and error interpretation, not generation identity. [“The contract was wrong, too”](https://superjackfruit.com/blog/the-contract-was-wrong-too/) is about correcting a multi-product semantic contract; it does not discuss request/response size asymmetry.
+No published article covers SuperBench web, its observation boundary, web-only relay or multi-host browser front. [“A name is not a generation”](https://superjackfruit.com/blog/a-name-is-not-a-generation/) discusses SuperBench identity across reclaim and recreation; it does not cover browser observation. [“The contract was wrong, too”](https://superjackfruit.com/blog/the-contract-was-wrong-too/) covers a corrected semantic contract across products; it does not cover this reader architecture. [“AgentPod: a console for the machines agents live on”](https://superjackfruit.com/blog/agentpod-a-console-for-the-machines-agents-live-on/) is about managing agent stations, not reading live SuperBench workspaces.
 
-The other unpublished proposals are also distinct: one covers showing a link's real destination before approval, and one covers release-artifact set completeness. Do not fold either into this article.
+The open weekly cards propose deceptive approval-link handling and release-artifact completeness. This thread is different from both.
 
 ## Related shipped work deliberately left out
 
-The week was unusually dense. These changes were reviewed before selecting the angle and should be named in the brief so the draft does not imply they were missed:
+- **The 16 KiB request / 42 KB reply failure** from the previous version of this brief remains a strong developer story, but feedback asked for the biggest feature rather than the sharpest isolated failure. It is not a causal part of the browser reader.
+- **Deceptive approval links and permission previews** in AgentPod v0.1.138 and SuperMessage v0.1.11 are already the subject of another open weekly card. They solve human approval integrity, not workspace observation.
+- **Release-artifact set completeness** is another open weekly card. It concerns build/release gates, not this browser surface.
+- **SuperBench v0.0.7’s public SSH listener** is adjacent remote-access work, but a browser front does not depend on public SSH. Pulling it into the article would blur the narrower web-only transport boundary.
+- **SuperBench v0.0.8’s repair-marker, large-pack import and public-listener fixes** are substantial but causally separate.
+- **AgentPod v0.1.138’s `fleet token --audience`** can supply an OIDC token to SuperBench’s remote credential command. It is useful ecosystem plumbing but not how a person signs into `bench-web`; do not present it as a required browser component.
+- **SuperMessage account links, received-file opening and thread display**, **SuperExchange board links and approval read-back**, and later Treaty public-listener contracts are separate user-facing or protocol threads.
+- **The website’s publish commits** changed public content in the window, but published articles cannot be topics for “not yet on the blog.”
 
-- **Later SuperBench remote-access milestones:** v0.0.5 through v0.0.8 added operator keys, an authenticated credential door, issuer support, a public listener and cleanup. They extend the same product area but did not cause or repair the 16 KiB response failure. Adding them would turn a precise client-boundary story into a remote-access launch recap.
-- **SuperBench event history and browser front:** [v0.0.9](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.9) added per-bench event history; [v0.0.10](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.10) added the browser reader and multi-host workspace front; v0.0.11 fixed host-scope grants and sign-in logging; [v0.0.12](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.12) added deployment and rollback automation. These are substantial standalone threads that shipped later in the window, but their purpose is observation, browser access or deployment rather than sizing the remote-status exchange.
-- **SuperBench's namespace-mount correction:** merge commit [`7054f70`](https://github.com/SuperJackfruitLabs/superbench/commit/7054f70) followed the watcher work and also appears in v0.0.4. It prevents container namespace files from falsely disabling watchers. That is a separate environment-detection bug; it did not contribute to the oversized response.
-- **Other AgentPod v0.1.137 work:** remote-stage preflight and the file-edit plugin fix share the release but solve setup diagnosis and local file permissions. They are not pieces of the request/reply-bound failure.
-- **AgentPod v0.1.138 and SuperMessage v0.1.11 permission previews:** these form the separate approval-link proposal and are intentionally excluded.
-- **SuperMessage v0.1.9 and v0.1.10:** the account-link status, OAuth reauthentication, live-turn membership check, received-file opening and thread display are user-facing application threads with no causal connection to remote response sizing.
-- **Treaty v0.0.24 through v0.0.28:** these published later SuperBench key-list, identity, issuer, public-listener and link/display contracts. Only v0.0.23 is part of the selected watcher/status thread.
-- **SuperExchange v0.0.9:** board-chat links and approval receipt read-back are a separate messaging-integrity thread.
-- **The website's voice article publish commit:** it shipped site content in the window, but the article was already on the blog and therefore cannot be the subject of “not yet on the blog.”
-
-No causal piece of the selected failure is omitted: the public contract, producing server feature, consuming client integration, observed drill failure, code repair, regression tests and numbered releases are all cited.
+No causal piece of the selected feature is omitted: authority foundation, event history, public contract, host reader, browser service, authentication, web-only relay, multi-host front, audit, post-ship repairs, product frame, deployment and numbered release boundaries are all represented.
 
 ## Accuracy guardrails for the writer
 
-- Say **42 KB on the host described in the PR**, not that every status response is 42 KB.
-- Say feature discovery **failed and the integration behaved as if labels were unsupported**. Do not claim SuperBench itself removed or forgot labels.
-- Say the older execution path failed after **about 30 commands**, as the public PR and release notes do; do not turn that estimate into a universal exact threshold because row sizes vary.
-- Say 1 MiB **covers the largest replies the current contract permits** according to the fix. Do not describe it as a protocol guarantee for all future schema versions.
-- Do not say the fix “increased the body limit” without qualification. It deliberately kept the 16 KiB request limit and introduced a separate reply limit.
-- Do not imply that all parse or transport failures should be retried. The lesson is to preserve the distinction between unsupported and unreadable; retry policy is endpoint-specific.
-- Do not claim a production outage, an exploit or lost data. The public record describes a staging drill, missing labels on a new workspace and unreachable watch functionality.
-- Treat the contracts as **proposed**, matching Treaty and AgentPod's source comments.
-- Keep forge-primary citations on the public GitHub mirror's commit, file and release URLs, as above.
+- Call the feature **read-only browser observation**, not a sandbox boundary for hostile code. SuperBench’s own public documentation is careful about what its isolation does and does not prove.
+- Do not say the browser can execute commands. The selected shipped pages are bench list, Changes, Timeline, Files and Logs. Plans for live terminal/attach are not evidence that those capabilities shipped in v0.0.10.
+- Do not say the relay authenticates a person or carries grants. Its point is the opposite: the relay key identifies a permitted web transport; viewer sessions and host grants carry authority.
+- Do not say filtering in the Svelte app protects secrets. The important filtering and bounds live in the host-side reader and protocol.
+- Do not describe a web session as irrevocable until expiry. The implementation rechecks grants and closes scopes that no longer qualify.
+- State that the feature is **off by default** and needs activation plus policy. A compiled binary or installed unit does not enable access.
+- Say the two v0.0.11 defects caused a refused host-scope request and missing front-side diagnostic. Do not claim breach, data exposure, production outage or lost work.
+- Say Treaty’s web observation contract was **merged to the default branch but not in a numbered Treaty release in-window**.
+- Keep forge-primary source citations on the logged-out GitHub mirror’s commit and file URLs, as this brief does.
+- Do not turn the v0.0.12 deployment path into a generic zero-downtime claim. The public evidence supports checked upgrade, health/lease verification and rollback on failure.
+- Avoid internal names, machinery, hosts, cards or teams. The article should stand entirely on the public repository record above.
