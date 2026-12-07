@@ -5,7 +5,7 @@ date: 2026-12-07
 draft: false
 tags: [agents, engineering, security]
 sources:
-  - claim: SuperBench v0.0.4 shipped default-off read-only watchers, grants and revocation as an experimental single-host prototype.
+  - claim: SuperBench v0.0.4 shipped default-off read-only watchers with scoped grants, kernel-enforced read-only sessions, network restrictions and revocation.
     url: https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.4
   - claim: SuperBench v0.0.9 shipped durable, bounded bench event history without lease tokens or file content.
     url: https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.9
@@ -15,9 +15,9 @@ sources:
     url: https://github.com/SuperJackfruitLabs/treaty/commit/f7d412c4059edfb79497ccc27e97fa23f8798d8f
   - claim: SuperBench's host-side observation handler checks current grants and returns bounded typed observations.
     url: https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webapi/observe.go
-  - claim: SuperBench filters hidden, ignored and reserved paths in the host-side reader.
+  - claim: SuperBench filters hidden and reserved paths in the host-side reader.
     url: https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/filter.go
-  - claim: SuperBench's host-side content reader imposes explicit byte bounds.
+  - claim: SuperBench's host-side content reader collapses ignored directories and imposes explicit byte bounds.
     url: https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/content.go
   - claim: The first bench-web merge added browser sign-in and the read-only Changes, Timeline, Files and Logs pages.
     url: https://github.com/SuperJackfruitLabs/superbench/commit/05601ea5774d71558ce952aaa6582eb15a5641a9
@@ -67,7 +67,7 @@ The contract itself was [merged to Treaty's default branch](https://github.com/S
 
 Once the API is smaller than the workspace, the next question is where its rules run.
 
-SuperBench put them in the host that owns the workspace. Its observation handler resolves the requested bench, checks the viewer's current grants and dispatches a typed read ([handler](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webapi/observe.go)). Its reader removes hidden, ignored and reserved paths before results leave the authority boundary ([filter](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/filter.go)). Content reads carry explicit limits rather than inheriting the size of a file or response ([content reader](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/content.go)).
+SuperBench put them in the host that owns the workspace. Its observation handler resolves the requested bench, checks the viewer's current grants and dispatches a typed read ([handler](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webapi/observe.go)). Its reader excludes hidden and reserved paths ([filter](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/filter.go)) and collapses ignored directories before results leave the authority boundary ([content reader](https://github.com/SuperJackfruitLabs/superbench/blob/9fed80a0768bbcd503b82d3b2beb3d74c11e3b3d/internal/webread/content.go)). That content reader also imposes explicit limits rather than inheriting the size of a file or response.
 
 This is stronger than asking the browser application not to render `.env`, ignored build output or an oversized diff. If data has already crossed into the front end, hiding it in the interface is presentation, not protection. Authority-side filtering makes the unavailable path unavailable to the browser session.
 
@@ -83,7 +83,7 @@ A live page can show current status by asking what exists now. A useful Timeline
 
 SuperBench [v0.0.9](https://github.com/SuperJackfruitLabs/superbench/releases/tag/v0.0.9) shipped a per-bench event history covering creation, setup, ready, lease, release, checkpoint, archive, reclaim, reap and archive refusals. It folds consecutive identical refusals, caps each history at 10,000 events and records neither lease tokens nor file content.
 
-That was the first explicit step toward SuperBench web. It also avoided creating a web-only account of the product. The browser Timeline reads the same durable lifecycle history that other interfaces can consume. When a workspace changes state, there is one bounded record to interpret rather than a page-specific log that can drift from the daemon.
+That event log gave SuperBench web a durable Timeline source. It also avoided creating a web-only account of the product. The browser Timeline reads the same durable lifecycle history that other interfaces can consume. When a workspace changes state, there is one bounded record to interpret rather than a page-specific log that can drift from the daemon.
 
 This is an easily missed architectural choice. Read-only products still create pressure for new storage: activity feeds, browser sessions, access logs and derived summaries. Reusing the product's durable history keeps the browser a reader of system truth rather than a parallel narrator.
 
@@ -118,7 +118,7 @@ A narrow API can still be undermined by a careless sign-in surface. The initial 
 
 The service also runs as a dedicated account. It refuses to run as root or as the daemon's own user, and receives the viewer session needed for the read API rather than the daemon's local authority. Installation adds the binary, account and service without silently enabling the feature.
 
-The implementation tests the ugly paths, not only the successful redirect. Public tests cover [hostile browser inputs](https://github.com/SuperJackfruitLabs/superbench/blob/05601ea5774d71558ce952aaa6582eb15a5641a9/web/app/src/test/hostile.test.ts), sign-in behavior, one-use links, relay access on public listeners, grant revocation, session cleanup and partial multi-host failure.
+The implementation tests the ugly paths, not only the successful redirect. Public tests cover [hostile browser inputs](https://github.com/SuperJackfruitLabs/superbench/blob/05601ea5774d71558ce952aaa6582eb15a5641a9/web/app/src/test/hostile.test.ts), [sign-in behavior](https://github.com/SuperJackfruitLabs/superbench/blob/05601ea5774d71558ce952aaa6582eb15a5641a9/internal/webserver/signin_test.go), [one-use links](https://github.com/SuperJackfruitLabs/superbench/blob/05601ea5774d71558ce952aaa6582eb15a5641a9/internal/webapi/weblogin_test.go), [relay access on public listeners](https://github.com/SuperJackfruitLabs/superbench/blob/7e5bbe766dfd36d04f63a5edd6df87068e503ca7/internal/remoteaccess/relay_public_linux_test.go), [grant revocation and host-session cleanup](https://github.com/SuperJackfruitLabs/superbench/blob/fbb896bd6cbd892240d30128ad1bf3f0cd09e5f7/internal/webapi/handler_test.go) and [partial multi-host failure](https://github.com/SuperJackfruitLabs/superbench/blob/fbb896bd6cbd892240d30128ad1bf3f0cd09e5f7/internal/webfront/routes_test.go).
 
 Those tests express the actual security model better than a generic “view only” label. Inputs remain hostile even when the operation is non-mutating. Sessions remain scoped even when navigation is convenient. One failed host remains visible as a failure rather than being erased from the workspace.
 
