@@ -5,7 +5,7 @@ name: CI
 #
 # It was this workflow, briefly. The site had no CI at all and deployed only when somebody ran
 # `npm run deploy` from a laptop, which is why superjackfruit.com served a 10 August build until
-# 26 September while nine commits sat in `master`. The fix turned out to be reconnecting the Pages
+# 26 September while nine commits sat in the default branch. The fix turned out to be reconnecting the Pages
 # Git integration, and a second deploy path beside it would be two systems racing to be the live
 # version — so this keeps only the half Pages does not do.
 #
@@ -13,7 +13,7 @@ name: CI
 # lives here.
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
 
 permissions:

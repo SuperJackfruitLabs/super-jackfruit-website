@@ -9,7 +9,7 @@
     "build": "astro check && astro build",
     "preview": "astro preview",
     "assets": "node scripts/extract-lamp.mjs && node scripts/extract-car.mjs && node scripts/extract-npcs.mjs && node scripts/extract-cars.mjs && node scripts/import-authored-cars.mjs && node scripts/compress-assets.mjs",
-    "deploy": "astro check && astro build && wrangler pages deploy dist --project-name=extinct-eclipse --branch=master",
+    "deploy": "astro check && astro build && wrangler pages deploy dist --project-name=extinct-eclipse --branch=main",
     "astro": "astro"
   },
   "dependencies": {
